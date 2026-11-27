@@ -94,3 +94,19 @@ def test_app_replays_hybrid_on_plain_language_scenario():
     at.sidebar.button[0].click().run()
     assert not at.exception
     assert any("Valid meeting" in s.value for s in at.success)
+
+
+def test_saved_imports_are_listed_and_loadable(tmp_path, monkeypatch):
+    from scheduler import importer
+    res = importer.import_workbook(importer.TEMPLATE_DIR / "example_schedule.xlsx")
+    importer.save(res, "apac review", folder=tmp_path)
+    monkeypatch.setattr(ui, "IMPORTED_DIR", tmp_path)
+    listed = {stem: tier for stem, _, tier in ui.list_scenarios()}
+    assert listed["apac_review"] == "imported"
+    assert ui.load("apac_review").geo_enabled
+
+
+def test_app_has_import_tab():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception
+    assert [t.label for t in at.tabs][-1] == "6 · Import a schedule"

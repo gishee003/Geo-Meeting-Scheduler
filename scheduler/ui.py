@@ -24,6 +24,7 @@ from .translate import translate_scenario
 
 ROOT = Path(__file__).resolve().parent.parent
 SCENARIO_DIR = ROOT / "data" / "scenarios"
+IMPORTED_DIR = ROOT / "data" / "imported"   # schedules imported from Excel and saved in the app
 RESULTS_DIR = ROOT / "results"
 
 MODES = {
@@ -45,16 +46,18 @@ BUSY, WORK, MEETING_OK, MEETING_BAD = "#a3a29c", "#e4eefb", "#2a78d6", "#d03b3b"
 # --- scenarios ---------------------------------------------------------------------
 
 def list_scenarios() -> list[tuple[str, str, str]]:
-    """(file stem, display name, tier) for every scenario."""
+    """(file stem, display name, tier) for every built-in scenario, then every saved import."""
     out = []
     for path in sorted(SCENARIO_DIR.glob("*.json")):
-        sc = load_scenario(path)
-        out.append((path.stem, sc.name, TIERS.get(path.stem, "")))
+        out.append((path.stem, load_scenario(path).name, TIERS.get(path.stem, "")))
+    for path in sorted(IMPORTED_DIR.glob("*.json")):
+        out.append((path.stem, load_scenario(path).name, "imported"))
     return out
 
 
 def load(stem: str) -> Scenario:
-    return load_scenario(SCENARIO_DIR / f"{stem}.json")
+    path = SCENARIO_DIR / f"{stem}.json"
+    return load_scenario(path if path.exists() else IMPORTED_DIR / f"{stem}.json")
 
 
 def people_rows(sc: Scenario) -> list[dict]:

@@ -81,7 +81,10 @@ class GeoData:
 
 
 def load_geo(path: str | Path) -> GeoData:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return geo_from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def geo_from_dict(data: dict) -> GeoData:
     locations = {}
     for raw in data["locations"] + [dict(a, kind="airport") for a in data.get("airports", [])]:
         locations[raw["id"]] = Location(

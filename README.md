@@ -25,6 +25,37 @@ The five tabs:
 3. **Result:** the final slot checked by the solver, the travel plan, the calendar and the map.
 4. **Showcase:** AI alone, solver alone and AI + solver side by side on the same scenario (default: scenario 10, where both single approaches fail).
 5. **Phase 4 results:** the experiment numbers and charts.
+6. **Import a schedule:** upload an Excel schedule, check it, and run AI alone, solver alone and AI + solver on it.
+
+## Importing a schedule from Excel
+New schedules (for example, from the professor) are entered in an Excel workbook, so nobody has to write JSON.
+
+1. Download `data/templates/schedule_template.xlsx` (or the **Import** tab's download button). `data/templates/example_schedule.xlsx` is a filled example.
+2. Fill in the sheets:
+
+   | Sheet | What goes in it |
+   |---|---|
+   | **Meeting** | Title, duration, first day, number of days, main time zone, slot length, venues (e.g. `Chennai, online`; leave empty to ignore travel) |
+   | **People** | Name, city (and country if the name is ambiguous), optional office and time zone, working hours and days |
+   | **Calendar** | Existing events: person, title, start, end (`YYYY-MM-DD HH:MM`, the person's own time), optional location |
+   | **Rules** | Must-follow rules and preferences, picked from a list (e.g. *Only available between*, *Do not fly*) |
+   | **Notes** | Requests in plain English; in the hybrid the AI turns them into rules |
+   | **Locations** *(optional)* | Places with exact coordinates or a chosen airport |
+   | **Flights** *(optional)* | Real timetables between airports |
+3. Upload it in the app's **Import** tab, or check it from the command line:
+   ```powershell
+   .venv\Scripts\python -m scheduler.importer my_schedule.xlsx            # check it
+   .venv\Scripts\python -m scheduler.importer my_schedule.xlsx --save     # save to data/imported/
+   ```
+
+**New cities** are resolved offline, so the demo needs no internet:
+- coordinates and time zone from **GeoNames** city data (via `geonamescache`);
+- the nearest airport (preferring one we already have flights for, then an international one) from `airportsdata`;
+- routes with no timetable get **estimated** daily flights (06:00 to 21:00, every 3 h), with duration from the distance at about 780 km/h plus 30 min. Estimated flights are marked `EST-` and listed after import.
+
+Every mistake is reported with its sheet and row (an unknown person, a time that isn't `HH:MM`, a city that can't be found). Each new place and estimated flight is listed so it can be checked, and the solver reports whether any valid slot exists. Saved imports appear in the app's scenario list with the tier *imported*.
+
+Data credits: city data © GeoNames (CC BY 4.0), packaged by `geonamescache` (MIT); airport data from `airportsdata` (MIT).
 
 ## Quick test commands (Windows PowerShell)
 Run these from the project folder.
@@ -110,6 +141,9 @@ Each run prints the conversation live and writes a JSON log to `runs/`. The log 
 | `scheduler/negotiation.py` | Negotiation loop with the solver as referee (or without, as a baseline) |
 | `scheduler/negotiate.py` | Command-line runner for negotiations |
 | `app.py`, `scheduler/ui.py` | Streamlit demo app and the logic behind it |
+| `scheduler/importer.py` | Excel import: reads the workbook, looks up new cities and airports, estimates flights, checks with the solver |
+| `data/templates/` | Blank Excel template and a filled example |
+| `data/imported/` | Schedules imported and saved from Excel |
 | `data/scenarios/` | Scenarios 01–03 (time only) and 04–06 (geography) |
 | `data/geo/world.json` | Offices, airports, travel parameters and an illustrative flight timetable |
 | `tests/` | Unit tests, including a brute-force cross-check of the solver |

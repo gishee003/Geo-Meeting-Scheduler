@@ -3,13 +3,16 @@
     .venv\\Scripts\\streamlit run app.py
 
 Pick a scenario and a system, then replay a saved run (works offline) or run a
-negotiation live. The Showcase tab puts "AI alone" next to "AI + solver".
+negotiation live. The Showcase tab compares AI alone, solver alone and AI +
+solver; the Import tab loads a new schedule from an Excel workbook.
 """
+
+import hashlib
 
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from scheduler import ui
+from scheduler import importer, ui
 from scheduler.env import load_dotenv
 from scheduler.llm import LLMError
 
@@ -109,8 +112,9 @@ run = st.session_state.run
 st.title(sc.name)
 st.caption(sc.description)
 
-tab_scn, tab_neg, tab_res, tab_show, tab_p4 = st.tabs(
-    ["1 · Scenario", "2 · Negotiation", "3 · Result", "4 · Showcase: AI alone vs AI + solver", "5 · Phase 4 results"])
+tab_scn, tab_neg, tab_res, tab_show, tab_p4, tab_imp = st.tabs(
+    ["1 · Scenario", "2 · Negotiation", "3 · Result", "4 · Showcase: AI alone vs AI + solver", "5 · Phase 4 results",
+     "6 · Import a schedule"])
 
 # --- 1. scenario ------------------------------------------------------------------------
 
@@ -231,3 +235,108 @@ with tab_p4:
     for name in ("outcomes.png", "llm_calls.png", "preferences.png"):
         if (charts / name).exists():
             st.image(str(charts / name), width="stretch")
+
+# --- 6. import a schedule ---------------------------------------------------------------------
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+IMPORT_PANELS = (("llm_only", "🤖 AI alone"), ("solver_only", "⚖️ Solver alone"),
+                 ("hybrid", "🤖 + ⚖️ AI + solver (ours)"))
+
+
+def show_import_run(isc, mode, run):
+    show_verdict(isc, run["status"], run["start"], run["venue"], compact=True)
+    if mode == "solver_only":
+        st.caption("No conversation: computed directly from the formal rules (plain-English notes are not read).")
+        return
+    with st.container(height=420):
+        for e in run["entries"]:
+            show_entry(e)
+
+
+with tab_imp:
+    st.markdown(
+        "Load a new schedule from Excel. Download the template, fill it in (one sheet each for the meeting, the "
+        "people, their calendars, rules and plain-English notes), and upload it here. Cities are looked up "
+        "offline: coordinates, time zone and nearest airport. Routes with no timetable get **estimated** flights.")
+    d1, d2 = st.columns(2)
+    d1.download_button("⬇ Blank template", (importer.TEMPLATE_DIR / "schedule_template.xlsx").read_bytes(),
+                       "schedule_template.xlsx", mime=XLSX, width="stretch")
+    d2.download_button("⬇ Filled example (Chennai, Bengaluru, Singapore)",
+                       (importer.TEMPLATE_DIR / "example_schedule.xlsx").read_bytes(),
+                       "example_schedule.xlsx", mime=XLSX, width="stretch")
+    upload = st.file_uploader("Upload a filled schedule (.xlsx)", type=["xlsx"], key="upload")
+
+    if upload is not None:
+        raw = upload.getvalue()
+        digest = hashlib.sha1(raw).hexdigest()
+        if st.session_state.get("imp_digest") != digest:
+            st.session_state.update(imp_digest=digest, imp=importer.import_workbook(raw), imp_runs={})
+        res = st.session_state.imp
+
+        for msg in res.errors:
+            st.error(msg)
+        for msg in res.warnings:
+            st.warning(msg)
+        for msg in res.info:
+            st.info(msg)
+        if res.new_places:
+            st.markdown("**New places looked up** (check these are right)")
+            st.dataframe(res.new_places, width="stretch", hide_index=True)
+        if res.estimated_flights:
+            st.markdown("**Estimated flights**: no timetable was given for these routes, so daily flights were "
+                        "estimated from the distance. Add real ones in the Flights sheet if needed.")
+            st.dataframe(res.estimated_flights, width="stretch", hide_index=True)
+
+        if res.ok:
+            isc = res.scenario
+            st.subheader(isc.name)
+            st.dataframe(ui.people_rows(isc), width="stretch", hide_index=True)
+            show_figure(ui.calendar_figure(isc))
+            if isc.geo_enabled:
+                show_figure(ui.map_figure(isc))
+
+            st.subheader("Compare the three approaches on this schedule")
+            chosen = st.multiselect("AI providers (in fallback order)", list(ui.PROVIDERS),
+                                    default=list(ui.PROVIDERS), key="imp_providers")
+            imp_specs = [ui.PROVIDERS[c] for c in chosen]
+            runs = st.session_state.imp_runs
+            cols = st.columns(3)
+            if st.button("▶ Run all three", type="primary", key="imp_run"):
+                runs.clear()
+                for col, (mode, title) in zip(cols, IMPORT_PANELS):
+                    with col:
+                        st.subheader(title)
+                        entries = []
+                        box = st.container(height=420)
+
+                        def on_post(e, entries=entries, box=box):
+                            entries.append(e)
+                            with box:
+                                show_entry(e)
+
+                        try:
+                            with st.spinner("Working..."):
+                                out, _ = ui.run_live(isc, mode, imp_specs, 8, on_post)
+                        except (LLMError, ValueError) as e:
+                            st.error(str(e))
+                            continue
+                        runs[mode] = {"status": out.status, "start": out.start, "venue": out.venue,
+                                      "entries": entries}
+                        show_verdict(isc, out.status, out.start, out.venue, compact=True)
+            elif runs:
+                for col, (mode, title) in zip(cols, IMPORT_PANELS):
+                    with col:
+                        st.subheader(title)
+                        if mode in runs:
+                            show_import_run(isc, mode, runs[mode])
+            if any(p.notes for p in isc.participants()):
+                st.caption("Plain-English notes cannot be checked automatically: verdicts above check the formal "
+                           "rules. Read the hybrid's translated rules in its conversation.")
+
+            st.subheader("Keep this schedule")
+            name = st.text_input("Save as", value=importer.slug(isc.name), key="imp_name")
+            if st.button("💾 Save as a scenario", key="imp_save"):
+                path = importer.save(res, name)
+                all_scenarios.clear()
+                st.success(f"Saved to {path.relative_to(ui.ROOT)}. Reload the page to pick it in the sidebar; "
+                           f"it can also be used by the experiment runner.")

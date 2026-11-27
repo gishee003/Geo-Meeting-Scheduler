@@ -5,3 +5,6 @@ google-genai>=2.33
 ollama>=0.6
 matplotlib>=3.9
 streamlit>=1.40
+openpyxl>=3.1
+geonamescache>=3.0
+airportsdata>=20250101

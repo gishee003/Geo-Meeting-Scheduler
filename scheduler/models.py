@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .geo import TravelModel, load_geo
+from .geo import TravelModel, geo_from_dict, load_geo
 
 DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -182,7 +182,8 @@ def scenario_from_dict(data: dict, base_dir: str | Path = ".") -> Scenario:
         display_tz=display_tz,
     )
     if "geo" in data:
-        geo = load_geo(Path(base_dir) / data["geo"])
+        # A path to a geo file, or (for imported schedules) the geo data itself.
+        geo = geo_from_dict(data["geo"]) if isinstance(data["geo"], dict) else load_geo(Path(base_dir) / data["geo"])
         scenario.travel = TravelModel(geo, horizon_start, scenario.horizon_days)
 
     for p in data["people"]:
