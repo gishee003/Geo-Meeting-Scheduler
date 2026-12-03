@@ -8,3 +8,5 @@ streamlit>=1.40
 openpyxl>=3.1
 geonamescache>=3.0
 airportsdata>=20250101
+ortools>=9.10
+python-sat>=1.8.dev0

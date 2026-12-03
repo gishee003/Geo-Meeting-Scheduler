@@ -57,6 +57,28 @@ Every mistake is reported with its sheet and row (an unknown person, a time that
 
 Data credits: city data © GeoNames (CC BY 4.0), packaged by `geonamescache` (MIT); airport data from `airportsdata` (MIT).
 
+## Comparing solvers
+The referee can be any exact solver. `scheduler/solvers.py` runs three families on **exactly the same rules**:
+- **Z3**: SMT, our original referee.
+- **OR-Tools CP-SAT**: constraint programming.
+- **PySAT RC2**: weighted MaxSAT, with CaDiCaL for explanations.
+
+How it works:
+- Each rule's Z3 formula is compiled into the (time slot, venue) options it allows, and the other two solvers receive that in their native form.
+- Brute force over the same form checks every answer.
+- The comparison covers the **solver-only** role, plus a **replay of all 124 referee verdicts** from the saved hybrid runs. Re-running the AI is unnecessary, because exact solvers give identical verdicts.
+
+```powershell
+.venv\Scripts\python -m scheduler.solver_bench                 # all parts (~15 min)
+.venv\Scripts\python -m scheduler.solver_bench --quick         # smaller scaling sizes
+.venv\Scripts\python -m scheduler.solver_bench --charts-only   # redraw from saved CSVs
+```
+
+Results are in `results/solvers/` (`summary.md`, charts) and in the app's **Compare solvers** tab:
+- All three agree on every answer: 10/10 best slots, 124/124 verdicts, and the same minimal explanation.
+- All stay under 1 s, even at 60 people × 30 days on a 5-minute grid (34,560 options). Z3 is usually the slowest.
+- Converting the rules costs far more than solving them, because a single meeting is an easy search problem for every solver.
+
 ## Quick test commands (Windows PowerShell)
 Run these from the project folder.
 
@@ -141,6 +163,7 @@ Each run prints the conversation live and writes a JSON log to `runs/`. The log 
 | `scheduler/negotiation.py` | Negotiation loop with the solver as referee (or without, as a baseline) |
 | `scheduler/negotiate.py` | Command-line runner for negotiations |
 | `app.py`, `scheduler/ui.py` | Streamlit demo app and the logic behind it |
+| `scheduler/solvers.py`, `scheduler/solver_bench.py` | Z3 vs CP-SAT vs MaxSAT: rule compiler, backends, benchmark |
 | `scheduler/importer.py` | Excel import: reads the workbook, looks up new cities and airports, estimates flights, checks with the solver |
 | `data/templates/` | Blank Excel template and a filled example |
 | `data/imported/` | Schedules imported and saved from Excel |

@@ -12,7 +12,7 @@ import hashlib
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from scheduler import importer, ui
+from scheduler import importer, solvers, ui
 from scheduler.env import load_dotenv
 from scheduler.llm import LLMError
 
@@ -112,9 +112,9 @@ run = st.session_state.run
 st.title(sc.name)
 st.caption(sc.description)
 
-tab_scn, tab_neg, tab_res, tab_show, tab_p4, tab_imp = st.tabs(
+tab_scn, tab_neg, tab_res, tab_show, tab_p4, tab_imp, tab_solv = st.tabs(
     ["1 · Scenario", "2 · Negotiation", "3 · Result", "4 · Showcase: AI alone vs AI + solver", "5 · Phase 4 results",
-     "6 · Import a schedule"])
+     "6 · Import a schedule", "7 · Compare solvers"])
 
 # --- 1. scenario ------------------------------------------------------------------------
 
@@ -340,3 +340,43 @@ with tab_imp:
                 all_scenarios.clear()
                 st.success(f"Saved to {path.relative_to(ui.ROOT)}. Reload the page to pick it in the sidebar; "
                            f"it can also be used by the experiment runner.")
+
+
+# --- 7. compare solvers ------------------------------------------------------------------------
+
+with tab_solv:
+    st.markdown(
+        "The referee can be any exact solver. Here three different families solve the **same rules** for the "
+        "scenario in the sidebar: **Z3** (SMT, our referee), **OR-Tools CP-SAT** (constraint programming) and "
+        "**PySAT RC2** (MaxSAT, pure SAT). A brute-force search checks that each answer is the best one. "
+        "Plain-English notes are not read here: this is the solver-only role.")
+    if st.button("▶ Run all three solvers on this scenario", type="primary", key="solv_run"):
+        ms = ui.MeetingSolver(sc)
+        prob = solvers.compile_problem(ms, sc.name)
+        truth = solvers.brute_solve(prob)
+        rows = []
+        for b in solvers.BACKENDS:
+            ans = solvers.solve(b, ms, prob)
+            row = {"Solver": solvers.LABELS[b], "Time (ms)": round(ans.seconds * 1000, 2),
+                   "Same best answer as brute force": "yes" if ans.rank == truth.rank else "NO"}
+            if ans.option is not None:
+                k, v = ans.option
+                row["Best slot"] = ui.slot_text(sc, k * prob.grid, prob.venues[v])
+            else:
+                core = solvers.diagnose(b, ms, prob)
+                row["Best slot"] = "none: proved impossible"
+                row["Clashing rules"] = "; ".join(next(r.text for r in prob.hard if r.id == i) for i in core.rules)
+                row["Minimal"] = "yes" if solvers.is_minimal_core(prob, core.rules) else "no"
+            rows.append(row)
+        st.caption(f"{prob.options:,} time-slot x venue options, {len(prob.hard)} hard rules, "
+                   f"{len(prob.soft)} preferences. Rules compiled for CP-SAT and MaxSAT in "
+                   f"{prob.compile_s * 1000:.0f} ms.")
+        st.dataframe(rows, width="stretch", hide_index=True)
+
+    bench = ui.RESULTS_DIR / "solvers"
+    if (bench / "summary.md").exists():
+        st.subheader("Benchmark results (all scenarios, replayed referee verdicts, scaling)")
+        st.markdown((bench / "summary.md").read_text(encoding="utf-8").split("\n", 2)[2])
+        for name in ("scenario_times.png", "scaling.png"):
+            if (bench / name).exists():
+                st.image(str(bench / name), width="stretch")

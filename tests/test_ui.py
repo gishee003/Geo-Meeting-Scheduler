@@ -109,4 +109,14 @@ def test_saved_imports_are_listed_and_loadable(tmp_path, monkeypatch):
 def test_app_has_import_tab():
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception
-    assert [t.label for t in at.tabs][-1] == "6 · Import a schedule"
+    assert [t.label for t in at.tabs][-2:] == ["6 · Import a schedule", "7 · Compare solvers"]
+
+
+def test_app_compares_solvers_live():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.sidebar.selectbox[0].set_value("03_impossible").run()
+    next(b for b in at.button if b.label.startswith("▶ Run all three solvers")).click().run()
+    assert not at.exception
+    rows = at.dataframe[-1].value
+    assert list(rows["Same best answer as brute force"]) == ["yes", "yes", "yes"]
+    assert set(rows["Best slot"]) == {"none: proved impossible"}
