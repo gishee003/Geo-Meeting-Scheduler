@@ -260,7 +260,7 @@ class Places:
                 self.index.setdefault(l["city"].lower(), l["id"])   # first office in that city
 
     def _add_location(self, name: str, city: str, country: str, lat: float, lon: float, tz: str,
-                      airport: str | None, note: str) -> str:
+                      airport: str | None, note: str, claim_city: bool = True) -> str:
         base = slug(name)
         lid, n = base, 2
         while lid in self.loc or lid in self.airport_ids:
@@ -273,7 +273,8 @@ class Places:
         self.geo["locations"].append(entry)
         self.loc[lid] = entry
         self.index[name.lower()] = lid
-        self.index.setdefault(city.lower(), lid)
+        if claim_city:   # a named place from the Locations sheet must not stand in for its whole city
+            self.index.setdefault(city.lower(), lid)
         self.result.new_places.append({"Place": name, "City": city, "Country": country, "Latitude": round(lat, 4),
                                        "Longitude": round(lon, 4), "Time zone": tz, "Airport": airport,
                                        "Source": note})
@@ -303,7 +304,7 @@ class Places:
         airport = _text(row.get("airport code")).upper() or None
         if airport:
             self.ensure_airport(airport, where)
-        self._add_location(name, city, country, lat, lon, tz, airport, source)
+        self._add_location(name, city, country, lat, lon, tz, airport, source, claim_city=False)
 
     def _nearest_city_tz(self, lat: float, lon: float) -> str:
         probe = Location("p", "p", "office", lat=lat, lon=lon)
@@ -578,7 +579,7 @@ def import_workbook(source, world_path: Path = WORLD) -> ImportResult:
 
     meeting["participants"] = [p["id"] for p in people]
     if geo_enabled:
-        meeting["venues"] = venues
+        meeting["venues"] = list(dict.fromkeys(venues))   # the same place named twice counts once
         explicit = []
         for r in sheets["Flights"]:
             where = f"Flights row {r['_row']}"
@@ -712,7 +713,7 @@ def build_template(path: Path, example: bool = False) -> Path:
 EXAMPLE = {
     "Meeting": [["Title", "APAC partner review"], ["Duration (minutes)", 60], ["First day", "2026-11-02"],
                 ["Number of days", 3], ["Main time zone", "Asia/Kolkata"], ["Slot length (minutes)", 15],
-                ["Venues", "Chennai, Bengaluru office (Electronic City), online"]],
+                ["Venues", "Chennai, Chennai client site (Guindy), Bengaluru office (Electronic City), online"]],
     "People": [["Asha", "Bengaluru", "IN", "", "", "09:00", "18:00", "Mon-Fri", "", ""],
                ["Meera", "Chennai", "IN", "", "", "09:30", "18:30", "Mon-Fri", "", ""],
                ["Wei", "Singapore", "SG", "", "", "09:00", "17:00", "Mon-Fri", "", ""]],
@@ -723,6 +724,11 @@ EXAMPLE = {
               ["Wei", "Do not fly", "Prefer", "", "", "", "", 2],
               ["Asha", "Only available between", "Prefer", "13:00", "17:00", "", "", 1]],
     "Notes": [["Asha", "I'm at my daughter's school event on Wednesday afternoon, so keep Wednesday after 2 pm free."]],
+    # A place given by exact coordinates (not looked up) with a chosen airport.
+    "Locations": [["Chennai client site (Guindy)", "Chennai", "IN", 13.0067, 80.2206, "Asia/Kolkata", "MAA"]],
+    # A real-style timetable for Bengaluru <-> Chennai; routes to Singapore stay estimated.
+    "Flights": [["BLR", "MAA", "07:00, 10:30, 14:00, 18:30, 21:00", 60],
+                ["MAA", "BLR", "06:30, 09:45, 13:30, 17:45, 20:45", 60]],
 }
 
 

@@ -38,8 +38,20 @@ def test_example_workbook_imports_with_new_cities():
     places = {p["Place"]: p for p in res.new_places}
     assert places["Chennai office"]["Airport"] == "MAA" and places["Chennai office"]["Time zone"] == "Asia/Kolkata"
     assert places["Singapore office"]["Time zone"] == "Asia/Singapore" and places["Singapore office"]["Airport"] == "SIN"
-    assert {(f["From"], f["To"]) for f in res.estimated_flights} >= {("BLR", "MAA"), ("MAA", "SIN"), ("SIN", "BLR")}
+    assert {(f["From"], f["To"]) for f in res.estimated_flights} == {("BLR", "SIN"), ("MAA", "SIN"),
+                                                                       ("SIN", "BLR"), ("SIN", "MAA")}
+    nums = {f["number"] for f in res.data["geo"]["flights"]}
+    assert {"BLRMAA", "MAABLR"} <= nums                     # real timetable from the Flights sheet
+    assert places["Chennai client site (Guindy)"]["Source"] == "coordinates given in the workbook"
     assert MeetingSolver(res.scenario).suggest(1)
+
+
+def test_named_location_does_not_take_over_its_city():
+    # Regression: a Locations-sheet place in Chennai once became "Chennai" for everyone.
+    res = import_workbook(importer.TEMPLATE_DIR / "example_schedule.xlsx")
+    sc = res.scenario
+    assert sc.people["meera"].base == "chennai_office"
+    assert sc.meeting.venues == ["chennai_office", "chennai_client_site_guindy", "blr_ec_office", "online"]
 
 
 def test_blank_template_reports_missing_meeting_fields():
